@@ -18,7 +18,7 @@
 | 4 | spec-agent-roles.md | Docs only; blocked | roadmap Step 2 green |
 | 5 | spec-swarm-coordinator.md | GATED — do not implement | specs 1–4 done + verify green a full session |
 | — | spec-chat-ui-redesign.md | Visual layer | applied when spec 1 shell exists |
-| 6 | spec-ninja-mode.md | Docs only; module breakdown awaiting confirmation | roadmap Steps 2–3; UI part = spec 1 |
+| 6 | spec-ninja-mode.md | Ready; built by Hermes, Step 0 (eval pin) first | roadmap Steps 2–3; UI part = spec 1 |
 
 ## Suggested order when tool implementation is done
 1. spec-timing-instrumentation.md

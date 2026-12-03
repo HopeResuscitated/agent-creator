@@ -1,11 +1,26 @@
 # SPEC 6 — Ninja Mode (SuperNinja-style local agent)
 
-Docs-only spec. Status: module breakdown awaiting confirmation.
+Status: ready to build. Builder: Hermes Agent (reads AGENTS.md + this spec).
 
 ## Goal
 The local platform works like super.myninja.ai: you give it a goal, it gets
 its own computer, shows a plan, works on its own while you watch, and hands
-back finished, verified files. Runs on LM Studio only (no cloud).
+back finished, verified files. The finished product runs on local models
+only (LM Studio, or any OpenAI-compatible local server). No cloud.
+
+## Build rules (Hermes)
+- Newest resources: before adding any dependency, look up its latest stable
+  version (npm view <pkg> version), use it, and pin it exactly. Don't rely
+  on remembered versions. Same for APIs: check the installed LM Studio
+  version and its docs before using an endpoint.
+- Baseline protocol is OpenAI-compatible `/v1/chat/completions` with `tools`
+  (works on LM Studio, Ollama, llama.cpp). Newer server features (LM Studio
+  `/v1/responses`, its MCP support) are optional and go behind a config flag.
+- Model is never hardcoded: AGENT_LLM_MODEL, else the first model returned
+  by GET /v1/models. So the newest model you load is picked up automatically.
+- AGENTS.md file-size and verify rules apply. Build in module order; run
+  typecheck + tests after each module; stop at each Verification step.
+- Start with Step 0 (Gating). Don't edit evals/ beyond Step 0.
 
 ## Feature map (SuperNinja -> local equivalent)
 | SuperNinja | Local equivalent | Built on |
@@ -19,10 +34,11 @@ back finished, verified files. Runs on LM Studio only (no cloud).
 | Asks when stuck | `ask_user` tool sets status 'blocked' until the user replies | TaskStatus |
 | Verifies before handing back | Verification phase; final report states real status | VerificationResult |
 | Deliverables | Files in `<workspace>/outputs/`, listed in the final message | FileChange |
-| Web research | `fetch_url` tool (text only); real browser is later work | tools pattern |
+| Web research | v1: `fetch_url` (text). Phase 2: real browser + Browser view | tools pattern |
+| Extra tools/integrations | Phase 2: MCP servers' tools join the registry | tools pattern |
 
-Out of scope for v1: swarm (spec 5 stays gated), image/slide generation,
-public deploys, cloud models.
+Out of scope: swarm (spec 5 stays gated), image/slide generation, public
+deploys, cloud models.
 
 ## Speed budget (9B model at 10-30 tok/s)
 SuperNinja spends large cloud context. Locally every token costs seconds.
@@ -34,6 +50,8 @@ SuperNinja spends large cloud context. Locally every token costs seconds.
   one-line summaries built in code (no extra model call).
 - Plan <= 7 steps. Budgets: 8 tool calls per step, 40 per task, 30 min per
   task. Hitting a cap sets status 'blocked' with the reason.
+- All numbers above are config defaults tuned for a ~9B model; a bigger
+  model can raise them without code changes.
 - One tool call per model turn (small models get parallel calls wrong).
 - Accept calls from structured `tool_calls` AND from `<function=...>` text
   with or without `<tool_call>` tags (same recovery as evals/RESUME.md fix).
@@ -60,7 +78,7 @@ No second orchestrator, no parallel types.
 | # | File | Does | Needs |
 |---|---|---|---|
 | 1 | packages/protocol/types.ts (edit) | add the 5 EventTypes; nothing else | - |
-| 2 | packages/agent/llm/client.ts | OpenAI-compatible chat call. Env AGENT_LLM_URL (default http://localhost:1234/v1), AGENT_LLM_MODEL (default omnicoder-9b). Non-streaming first | - |
+| 2 | packages/agent/llm/client.ts | OpenAI-compatible chat call. AGENT_LLM_URL (default http://localhost:1234/v1); model per Build rules. Non-streaming first | - |
 | 3 | packages/agent/llm/tool-calls.ts | registry -> OpenAI tools JSON; parse tool_calls + XML fallback | tools/index.ts |
 | 4 | packages/agent/events.ts | emitter + append to `<ws>/.agent/events.jsonl`; replay(ws) | protocol |
 | 5 | packages/agent/orchestrator.ts (edit) | roadmap Step 2 runTask + runStep hook, emits events | 4 |
@@ -69,6 +87,12 @@ No second orchestrator, no parallel types.
 | 8 | packages/agent/tools/web.ts, ask.ts | fetch_url (http/https only, 200 KB cap), ask_user | tools pattern |
 | 9 | packages/cli/serve.ts | `jcode serve` on node:http: POST /api/tasks; GET /api/tasks/:id/events (SSE: replay, then live); POST /api/tasks/:id/reply; GET /api/tasks/:id/files/* (read-only, sandboxed) | 4-7 |
 | 10 | apps/web/src/* | spec 1 shell + the layout below | 9 |
+
+Phase 2 (only after v1 Verification 1-7 pass):
+| # | File | Does | Needs |
+|---|---|---|---|
+| 11 | packages/agent/tools/browser.ts | `browse` tool on Playwright (latest): open URL, click, type, read text, screenshot to `<ws>/.agent/shots/`. Adds a Browser view to the computer pane | 8, 10 |
+| 12 | packages/agent/tools/mcp.ts | MCP client on the official MCP TypeScript SDK (latest): tools from servers listed in `~/.agent-creator/mcp.json` join the registry as `mcp__<server>__<tool>` | 3 |
 
 ## UI (visual tokens from spec-chat-ui-redesign.md)
 Two panes, 40/60. Stacked below 900px.
@@ -81,16 +105,21 @@ Two panes, 40/60. Stacked below 900px.
   "Jump to live" button.
 - Composer at the bottom. While blocked on ask_user, it answers the question.
 - Final message: verified / not verified, summary, deliverables list.
-- Stack stays vanilla TS + Vite (what apps/web has). No new UI framework.
+- Stack: Vite + TypeScript (apps/web) with React, latest stable. The repo's
+  React Doctor CI already expects React. No CSS framework: tokens from
+  spec-chat-ui-redesign.md as CSS variables.
 
 ## Gating
+- Step 0 (do first): pin the eval sandbox to baseline commit ed2e2ac. In
+  evals/run.ts, build each sandbox with `git archive ed2e2ac | tar -x -C <ws>`
+  (tar ships with Windows 10+) instead of copying the working tree. Graders
+  never read the real repo, so nothing else changes. Prove it: `node evals/run.ts --agent none` still
+  scores 0/18 and `--agent reference` 18/18. Only then start module 1.
 - Modules 1-5 = roadmap Step 2; then roadmap Step 3 / spec 3 (verify gate).
 - Modules 9-10 = spec 1 (chat shell). Still blocked until Step 2 is green.
-- Eval impact: module 5 and the verify gate are what eval tasks T09/T12/T13
-  grade. evals/run.ts copies the working tree, so once they land those tasks
-  pass with no agent. Before merging them, pin the eval sandbox to a baseline
-  commit (`git archive <sha>` instead of copying the tree), or accept that
-  the score history resets.
+- Why Step 0: module 5 and the verify gate are what eval tasks T09/T12/T13
+  grade. Without the pin, once they land those tasks pass with no agent and
+  the score history stops meaning anything.
 
 ## Verification
 1. `npm run verify` passes (once spec 3 has landed).
@@ -111,3 +140,14 @@ Two panes, 40/60. Stacked below 900px.
    reload replays the whole run.
 7. Safety: fetch_url refuses non-http(s) schemes; the files endpoint refuses
    any path outside the task workspace.
+8. Phase 2 browser: the live task "Open https://example.com and save its
+   heading to outputs/heading.txt" passes, and the Browser view shows the
+   screenshot during replay.
+9. Phase 2 MCP: with one MCP server configured, its tools appear in the
+   registry and one call succeeds; with mcp.json missing, startup still works.
+
+## Hermes kickoff prompt
+"Build data/spec-ninja-mode.md in this repo. Read AGENTS.md and the spec
+first. Do Step 0, then modules in order, checking each module's dependencies
+at their latest stable versions. After each module run typecheck and tests.
+Stop and report at each Verification step with the command output."
