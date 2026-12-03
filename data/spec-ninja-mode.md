@@ -148,10 +148,15 @@ Two panes, 40/60. Stacked below 900px.
 9. Phase 2 MCP: with one MCP server configured, its tools appear in the
    registry and one call succeeds; with mcp.json missing, startup still works.
 
-## Hermes setup (once, in PowerShell, in the repo folder)
+## Hermes setup (once, in PowerShell; run these yourself, not via Hermes)
+    cd "$HOME\Desktop\agent creator"   # the repo; NOT your home folder
+    git fetch origin
+    git checkout ccr-117d6ddc-q02az3   # or merge PR #1, then: git checkout main; git pull
     npm install
-    hermes skills trust          # loads .hermes/skills/ninja-build
-    hermes mcp add context7 --command npx --args -y @upstash/context7-mcp
+    hermes skills trust                 # trusts this git checkout -> loads ninja-build
+    hermes mcp add context7 --command npx --args -y @upstash/context7-mcp   # global; once
+Never pass a path to `hermes skills trust` to get around "Not inside a git
+checkout": that means you're in the wrong folder.
 Context7 serves current library docs, so APIs match the versions installed.
 Start `hermes` from the repo folder: that also trusts it for TypeScript LSP
 diagnostics on every write. Default toolsets (hermes-cli) already cover file,
