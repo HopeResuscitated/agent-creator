@@ -20,7 +20,9 @@ only (LM Studio, or any OpenAI-compatible local server). No cloud.
   by GET /v1/models. So the newest model you load is picked up automatically.
 - AGENTS.md file-size and verify rules apply. Build in module order; run
   typecheck + tests after each module; stop at each Verification step.
-- Start with Step 0 (Gating). Don't edit evals/ beyond Step 0.
+- Step 0 (Gating) is done. Don't edit evals/.
+- Hermes context lives in `.hermes.md` (loaded instead of AGENTS.md) and
+  the project skill `.hermes/skills/ninja-build/SKILL.md`.
 
 ## Feature map (SuperNinja -> local equivalent)
 | SuperNinja | Local equivalent | Built on |
@@ -110,11 +112,11 @@ Two panes, 40/60. Stacked below 900px.
   spec-chat-ui-redesign.md as CSS variables.
 
 ## Gating
-- Step 0 (do first): pin the eval sandbox to baseline commit ed2e2ac. In
-  evals/run.ts, build each sandbox with `git archive ed2e2ac | tar -x -C <ws>`
-  (tar ships with Windows 10+) instead of copying the working tree. Graders
-  never read the real repo, so nothing else changes. Prove it: `node evals/run.ts --agent none` still
-  scores 0/18 and `--agent reference` 18/18. Only then start module 1.
+- Step 0 [DONE 2026-12-03]: evals/run.ts builds every sandbox from the
+  tracked files of baseline commit ed2e2ac (temp git index + checkout-index;
+  override with --base <sha>), not the working tree. Result: --agent none
+  0/18; --agent reference 18/18 (on Node 22 run it with
+  NODE_OPTIONS=--test-reporter=spec, or T04/T11 can't parse the test count).
 - Modules 1-5 = roadmap Step 2; then roadmap Step 3 / spec 3 (verify gate).
 - Modules 9-10 = spec 1 (chat shell). Still blocked until Step 2 is green.
 - Why Step 0: module 5 and the verify gate are what eval tasks T09/T12/T13
@@ -146,8 +148,22 @@ Two panes, 40/60. Stacked below 900px.
 9. Phase 2 MCP: with one MCP server configured, its tools appear in the
    registry and one call succeeds; with mcp.json missing, startup still works.
 
-## Hermes kickoff prompt
-"Build data/spec-ninja-mode.md in this repo. Read AGENTS.md and the spec
-first. Do Step 0, then modules in order, checking each module's dependencies
-at their latest stable versions. After each module run typecheck and tests.
-Stop and report at each Verification step with the command output."
+## Hermes setup (once, in PowerShell, in the repo folder)
+    npm install
+    hermes skills trust          # loads .hermes/skills/ninja-build
+    hermes mcp add context7 --command npx --args -y @upstash/context7-mcp
+Context7 serves current library docs, so APIs match the versions installed.
+Start `hermes` from the repo folder: that also trusts it for TypeScript LSP
+diagnostics on every write. Default toolsets (hermes-cli) already cover file,
+terminal, web, browser, todo, delegation and code execution.
+
+## Hermes kickoff (/goal with deterministic gates)
+    /goal Build data/spec-ninja-mode.md v1, modules 1-10 in order, one commit per module, using the ninja-build skill
+    verify: spec Verification 2, 3, 4, 5 and 7 pass, with command output shown for each
+    constraints: never edit evals/; extend packages/protocol/types.ts only; no file over ~200 lines
+    boundaries: packages/, apps/web/, data/, docs/, root package.json
+    stop when: a module needs a decision the spec doesn't make, or a check needs LM Studio running
+    /goal gate add npx tsc --noEmit -p packages/agent
+    /goal gate add node --test "packages/agent/test/*.test.ts"
+Raise `goals.max_turns` in ~/.hermes/config.yaml (default 20) to ~60 for the
+whole build, or `/goal resume` at each pause. Phase 2 is a separate goal.

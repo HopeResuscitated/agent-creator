@@ -6,8 +6,9 @@
 //   node evals/run.ts --agent none              no agent: baseline (every task should FAIL)
 //   node evals/run.ts --prepare T06             make a sandbox + print the prompt (for Hermes/Copilot/manual)
 //   node evals/run.ts --grade T06 <sandboxDir>  grade a sandbox someone else worked in
+//   --base <commit>                            snapshot the sandboxes start from (default ed2e2ac)
 //
-// Every task runs in a fresh copy of the repo, so the real repo is never touched.
+// Every task runs in a fresh copy of the baseline commit, so the real repo is never touched.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -20,20 +21,31 @@ const EVALS = import.meta.dirname;
 const REPO = path.dirname(EVALS);
 const tasks: Task[] = JSON.parse(fs.readFileSync(path.join(EVALS, 'tasks.json'), 'utf8'));
 const SKIP = new Set(['node_modules', '.git', 'evals', 'dist', '.jswarm', 'docs']);
-const COPY_EXCLUDE = new Set(['dist', 'node_modules']); // skipped at any depth when copying the repo
 
 const argv = process.argv.slice(2);
 const flag = (n: string, d?: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
 const agent = flag('agent', 'jcode')!;
 const provider = flag('provider', 'ollama')!;
 const model = flag('model', 'hermes-local-32k')!;
+// Every sandbox starts from this commit, not the working tree, so work merged into the
+// repo later (orchestrator, verify gate, ...) can't pre-solve tasks. ed2e2ac = 10/18 baseline.
+const base = flag('base', 'ed2e2ac')!;
 
+/** Write the tracked files of `base` into dest. Uses a temp index, so the real repo is untouched. */
 function copyRepo(dest: string) {
   fs.mkdirSync(dest, { recursive: true });
-  for (const e of fs.readdirSync(REPO)) {
-    if (SKIP.has(e)) continue;
-    fs.cpSync(path.join(REPO, e), path.join(dest, e), { recursive: true, filter: (s) => !path.relative(REPO, s).split(path.sep).some((seg) => COPY_EXCLUDE.has(seg)) });
+  const env = { ...process.env, GIT_INDEX_FILE: `${dest}.git-index` };
+  const git = (args: string[]) => {
+    const r = spawnSync('git', args, { cwd: REPO, env, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr || r.error?.message}`);
+  };
+  try {
+    git(['read-tree', base]);
+    git(['checkout-index', '-a', '-f', `--prefix=${dest.split(path.sep).join('/')}/`]);
+  } finally {
+    fs.rmSync(env.GIT_INDEX_FILE, { force: true });
   }
+  for (const e of SKIP) fs.rmSync(path.join(dest, e), { recursive: true, force: true });
   fs.mkdirSync(path.join(dest, 'docs'), { recursive: true });
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dest, 'node_modules'), 'junction');
 }
