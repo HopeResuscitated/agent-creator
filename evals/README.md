@@ -60,7 +60,9 @@ Tip for credits: only compare cloud agents on the tasks the local agent fails.
 
 ## How grading works
 
-- Every task runs in a fresh copy of the repo in %TEMP%\agent-evals\, so your real repo is never touched.
+- Every task runs in a fresh copy of baseline commit ed2e2ac (not your working tree) in %TEMP%\agent-evals\,
+  so your real repo is never touched and code merged later can't pre-solve tasks. Use `--base <sha>` to
+  re-baseline on purpose (that resets what the score history means).
 - Code tasks are checked with hidden tests (evals/hidden/) the agent never sees, so it can't
   just make its own weak tests pass.
 - Tasks that touch packages/agent must also keep the existing tests and typecheck green.
